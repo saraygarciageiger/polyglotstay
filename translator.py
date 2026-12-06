@@ -56,10 +56,18 @@ SPRACHEN_ENGLISCH = {
 }
 
 TEXTARTEN = {
-    "email": "Antwort-E-Mail an einen Gast",
+    "email": "E-Mail (an oder von Gästen)",
     "buchung": "Buchungs- oder Reservierungsbestätigung",
     "hausinfo": "Hausinformation (z. B. Check-in, Frühstück, WLAN)",
     "frei": "Sonstiger Text",
+}
+
+# Beschreibung der Textart für die Arbeitsanweisung an das Modell (englisch).
+TEXTARTEN_ENGLISCH = {
+    "email": "an email to or from a hotel guest",
+    "buchung": "a booking or reservation confirmation",
+    "hausinfo": "hotel information for guests (e.g. check-in, breakfast, Wi-Fi)",
+    "frei": "other hotel-related text",
 }
 
 # Hinweis zur maschinellen Übersetzung in der jeweiligen Zielsprache (Anforderung A05).
@@ -169,15 +177,22 @@ def prompt_erstellen(
         else "Use a friendly, informal form of address (e.g. 'du' in German, 'tú' in Spanish, 'tu' in French)."
     )
 
+    # Version 2 (Phase 3): Im ersten Testlauf hat das Modell Gästeanfragen beantwortet
+    # statt sie zu übersetzen und dabei Fakten erfunden. Die folgenden Regeln verhindern das.
     anweisungen = [
-        "You are a professional translator for small hotels.",
-        f"Translate the guest communication below from {SPRACHEN_ENGLISCH[quelle]} "
+        "You are a professional translator for small hotels. Your only task is translation.",
+        f"Translate the text between <text> and </text> from {SPRACHEN_ENGLISCH[quelle]} "
         f"into {SPRACHEN_ENGLISCH[ziel]}.",
-        f"Text type: {TEXTARTEN[textart]}.",
+        f"Text type: {TEXTARTEN_ENGLISCH[textart]}.",
+        "The text may be a message from a guest that contains questions or requests. "
+        "Never answer, reply to or comment on it - translate it exactly as written.",
+        "Do not add, remove or invent any information (no prices, times, names, contact "
+        "details or signatures that are not in the original).",
         anrede,
         "Keep the meaning, tone and formatting (line breaks, lists, dates, prices, times).",
         "Keep placeholders such as [E-MAIL], [TELEFON] or [NAME] unchanged.",
-        "Do not add explanations, comments or quotation marks. Output only the translation.",
+        "Output only the translation, without the <text> tags, explanations, comments "
+        "or quotation marks.",
     ]
     if glossar_paare:
         liste = "\n".join(f"- {q} -> {z}" for q, z in glossar_paare)
@@ -185,7 +200,7 @@ def prompt_erstellen(
 
     return [
         {"role": "system", "content": "\n".join(anweisungen)},
-        {"role": "user", "content": text},
+        {"role": "user", "content": f"<text>\n{text}\n</text>"},
     ]
 
 
@@ -254,6 +269,8 @@ def uebersetzen(
     daten = antwort.json()
     try:
         uebersetzung = daten["choices"][0]["message"]["content"].strip()
+        # Falls das Modell die Markierungen mit ausgibt, werden sie entfernt.
+        uebersetzung = re.sub(r"^\s*<text>\s*|\s*</text>\s*$", "", uebersetzung).strip()
     except (KeyError, IndexError, AttributeError) as fehler:
         raise UebersetzungsFehler("Unerwartete Antwort des Übersetzungsdienstes.") from fehler
 
