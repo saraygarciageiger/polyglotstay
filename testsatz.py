@@ -24,7 +24,7 @@ TESTSATZ_DATEI = Path(__file__).parent / "daten" / "testsatz.csv"
 SPALTEN = [
     "id", "szenario", "richtung", "textart", "anrede", "pruefziel",
     "originaltext", "gesendeter_text", "uebersetzung_mistral",
-    "modell", "token_eingabe", "token_ausgabe", "kosten_usd", "dauer_s",
+    "modell", "versuche", "token_eingabe", "token_ausgabe", "kosten_usd", "dauer_s",
     "fehler", "uebersetzung_deepl", "anmerkungen",
 ]
 
@@ -57,7 +57,7 @@ def ausfuehren(
             "pruefziel": fall["pruefziel"],
             "originaltext": fall["text"],
             "gesendeter_text": gesendet,
-            "uebersetzung_mistral": "", "modell": "", "token_eingabe": "",
+            "uebersetzung_mistral": "", "modell": "", "versuche": "", "token_eingabe": "",
             "token_ausgabe": "", "kosten_usd": "", "dauer_s": "", "fehler": "",
             "uebersetzung_deepl": "", "anmerkungen": "",
         }
@@ -68,6 +68,7 @@ def ausfuehren(
             zeile.update({
                 "uebersetzung_mistral": erg.text,
                 "modell": erg.modell,
+                "versuche": getattr(erg, "versuche", 1),
                 "token_eingabe": erg.token_eingabe,
                 "token_ausgabe": erg.token_ausgabe,
                 "kosten_usd": f"{erg.kosten_usd:.6f}",

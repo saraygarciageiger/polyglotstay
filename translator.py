@@ -38,6 +38,17 @@ PREIS_AUSGABE_USD = 0.60 * 1.1
 # Niedrige Temperatur = möglichst gleichbleibende, sachliche Übersetzungen.
 TEMPERATUR = 0.2
 
+# Erneuter Versuch, falls das Modell keine gültige Übersetzung liefert (Version 3).
+WIEDERHOLUNGEN = 1
+
+# Typische Sätze der Arbeitsanweisung; tauchen sie in der Ausgabe auf, ist sie ungültig.
+_ANWEISUNGS_MERKMALE = (
+    "You are a professional translator",
+    "Your only task is translation",
+    "Translate the text between <text>",
+    "Use these fixed hotel terms",
+)
+
 # Abbruch, falls die API nicht antwortet (Sekunden).
 TIMEOUT_SEKUNDEN = 60
 
@@ -93,6 +104,7 @@ class Ergebnis:
     modell: str
     token_eingabe: int
     token_ausgabe: int
+    versuche: int = 1
 
     @property
     def kosten_usd(self) -> float:
@@ -242,6 +254,41 @@ def uebersetzen(
     )
 
     http = sitzung or requests
+    token_ein = token_aus = 0
+    # Version 3 (Phase 3): Im zweiten Testlauf hat das Modell in einem Fall seine eigene
+    # Arbeitsanweisung ausgegeben statt der Übersetzung. Solche Antworten werden erkannt
+    # und einmal neu angefragt; bleibt der Fehler, erhält die Nutzerin eine Meldung.
+    for versuch in range(1 + WIEDERHOLUNGEN):
+        daten = _anfrage_senden(http, endpunkt, api_schluessel, modell, nachrichten)
+        try:
+            uebersetzung = daten["choices"][0]["message"]["content"].strip()
+            # Falls das Modell die Markierungen mit ausgibt, werden sie entfernt.
+            uebersetzung = re.sub(r"^\s*<text>\s*|\s*</text>\s*$", "", uebersetzung).strip()
+        except (KeyError, IndexError, AttributeError) as fehler:
+            raise UebersetzungsFehler("Unerwartete Antwort des Übersetzungsdienstes.") from fehler
+        verbrauch = daten.get("usage", {})
+        token_ein += int(verbrauch.get("prompt_tokens", 0))
+        token_aus += int(verbrauch.get("completion_tokens", 0))
+        if not anweisung_ausgegeben(uebersetzung):
+            return Ergebnis(
+                text=uebersetzung,
+                modell=daten.get("model", modell),
+                token_eingabe=token_ein,
+                token_ausgabe=token_aus,
+                versuche=versuch + 1,
+            )
+    raise UebersetzungsFehler(
+        "Das Modell hat keine gültige Übersetzung geliefert. Bitte erneut versuchen."
+    )
+
+
+def anweisung_ausgegeben(text: str) -> bool:
+    """Erkennt, ob das Modell (Teile) seiner Arbeitsanweisung statt einer Übersetzung ausgibt."""
+    return any(merkmal in text for merkmal in _ANWEISUNGS_MERKMALE)
+
+
+def _anfrage_senden(http, endpunkt, api_schluessel, modell, nachrichten) -> dict:
+    """Schickt eine Anfrage an die Mistral-API und übersetzt HTTP-Fehler in Klartext."""
     try:
         antwort = http.post(
             endpunkt,
@@ -265,19 +312,4 @@ def uebersetzen(
         raise UebersetzungsFehler(
             f"Der Übersetzungsdienst meldet einen Fehler (Code {antwort.status_code})."
         )
-
-    daten = antwort.json()
-    try:
-        uebersetzung = daten["choices"][0]["message"]["content"].strip()
-        # Falls das Modell die Markierungen mit ausgibt, werden sie entfernt.
-        uebersetzung = re.sub(r"^\s*<text>\s*|\s*</text>\s*$", "", uebersetzung).strip()
-    except (KeyError, IndexError, AttributeError) as fehler:
-        raise UebersetzungsFehler("Unerwartete Antwort des Übersetzungsdienstes.") from fehler
-
-    verbrauch = daten.get("usage", {})
-    return Ergebnis(
-        text=uebersetzung,
-        modell=daten.get("model", modell),
-        token_eingabe=int(verbrauch.get("prompt_tokens", 0)),
-        token_ausgabe=int(verbrauch.get("completion_tokens", 0)),
-    )
+    return antwort.json()
